@@ -113,7 +113,7 @@ print("Bitti! Şimdi üstteki test hücresini tekrar çalıştırıp farkı dinl
   # Bu kod eğittiğimiz siistemi kullanmak için
 
 
-  import random
+import random
 from datasets import load_dataset
 import numpy as np
 import matplotlib.pyplot as plt
