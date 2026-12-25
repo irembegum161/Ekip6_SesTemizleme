@@ -1,10 +1,4 @@
+torch
 numpy
 scipy
-librosa
 soundfile
-datasets
-matplotlib
-pystoi
-gradio
-torch
-torchaudio
