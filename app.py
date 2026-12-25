@@ -55,11 +55,14 @@ _SYNTHETIC_PRESETS = {
 # 1. Model Önbelleği ve Sistem Durumu
 # ---------------------------------------------------------------------------
 def get_cached_ai_denoiser(model_path: str | None = None):
-    """U-Net modelini bellekte tek sefer tutup tekrar tekrar kullanır."""
+    """U-Net modelini yüklü olduğu sürece bellekte tutar; yoksa tekrar kontrol eder."""
     cache_key = model_path or "__default__"
-    if cache_key not in _AI_CACHE:
-        _AI_CACHE[cache_key] = load_ai_denoiser(model_path=model_path)
-    return _AI_CACHE[cache_key]
+    if cache_key in _AI_CACHE and _AI_CACHE[cache_key][0] is not None:
+        return _AI_CACHE[cache_key]
+    result = load_ai_denoiser(model_path=model_path)
+    if result[0] is not None:
+        _AI_CACHE[cache_key] = result
+    return result
 
 
 def build_status_markdown(model_path: str | None = None) -> str:
@@ -312,7 +315,7 @@ def process_audio(
     else:
         status_note = (
             f"Tamamlandı — Klasik yöntemler çalıştırıldı. U-Net ağırlık dosyası bulunamadı ({ai_info}); "
-            "`better_unet.pth` dosyasını proje kök klasörüne veya `models/` klasörüne ekleyebilirsiniz."
+            "`models/unet_model.pth` dosyasını oluşturmak için `python src/model.py` (veya Colab Hücre 2) çalıştırın."
         )
 
     clean_wav = None
@@ -365,6 +368,7 @@ def load_batch_reports():
     csv_path = os.path.join(results_dir, "summary_table.csv")
     overall_png = os.path.join(results_dir, "overall_comparison.png")
     noise_png = os.path.join(results_dir, "noise_type_comparison.png")
+    loss_png = os.path.join(results_dir, "training_loss.png")
 
     if os.path.isfile(csv_path):
         lines = [
@@ -392,6 +396,7 @@ def load_batch_reports():
         table_md,
         overall_png if os.path.isfile(overall_png) else None,
         noise_png if os.path.isfile(noise_png) else None,
+        loss_png if os.path.isfile(loss_png) else None,
     )
 
 
@@ -450,7 +455,7 @@ def build_demo(model_path: str | None = None) -> tuple[gr.Blocks, dict]:
                 with gr.Row():
                     mock_chk = gr.Checkbox(
                         value=True,
-                        label="Gerçek U-Net ağırlığı (better_unet.pth) yoksa arayüz testi için simülasyon çıktısı göster",
+                        label="Gerçek U-Net ağırlığı (models/unet_model.pth) yoksa arayüz testi için simülasyon çıktısı göster",
                     )
                     run_btn = gr.Button("Sesi Temizle ve Karşılaştır", variant="primary")
 
@@ -500,7 +505,7 @@ def build_demo(model_path: str | None = None) -> tuple[gr.Blocks, dict]:
                 )
 
             with gr.Tab("Toplu Test Seti Raporu ve Grafikler"):
-                init_md, init_overall, init_noise = load_batch_reports()
+                init_md, init_overall, init_noise, init_loss = load_batch_reports()
                 refresh_btn = gr.Button("Raporları Yenile / Kontrol Et", variant="secondary")
                 batch_md = gr.Markdown(init_md)
                 with gr.Row():
@@ -516,10 +521,16 @@ def build_demo(model_path: str | None = None) -> tuple[gr.Blocks, dict]:
                         interactive=False,
                         label="Gürültü Türü Kırılımı",
                     )
+                loss_img = gr.Image(
+                    value=init_loss,
+                    type="filepath",
+                    interactive=False,
+                    label="2D U-Net Eğitim ve Doğrulama Hata (Loss) Grafiği",
+                )
                 refresh_btn.click(
                     fn=load_batch_reports,
                     inputs=[],
-                    outputs=[batch_md, overall_img, noise_img],
+                    outputs=[batch_md, overall_img, noise_img, loss_img],
                 )
 
     return demo, launch_theme_kwargs

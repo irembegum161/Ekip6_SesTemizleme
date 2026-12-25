@@ -39,7 +39,15 @@ try:
         evaluate_pair,
         to_mono_float32,
     )
-    from .withWiener2 import HOP_LENGTH, N_FFT, SR, spectral_subtraction, wiener_filter
+    from .model import TORCH_AVAILABLE, load_ai_denoiser
+    from .withWiener2 import (
+        HOP_LENGTH,
+        N_FFT,
+        SR,
+        classic_denoise,
+        spectral_subtraction,
+        wiener_filter,
+    )
 except ImportError:
     from metrics import (
         DEFAULT_SR,
@@ -48,27 +56,18 @@ except ImportError:
         evaluate_pair,
         to_mono_float32,
     )
-    from withWiener2 import HOP_LENGTH, N_FFT, SR, spectral_subtraction, wiener_filter
-
-try:
-    import torch
-    import torch.nn as nn
-
-    TORCH_AVAILABLE = True
-except ImportError:
-    torch = None
-    nn = None
-    TORCH_AVAILABLE = False
+    from model import TORCH_AVAILABLE, load_ai_denoiser
+    from withWiener2 import (
+        HOP_LENGTH,
+        N_FFT,
+        SR,
+        classic_denoise,
+        spectral_subtraction,
+        wiener_filter,
+    )
 
 VOICEBANK_LOGFILES_URL = (
     "https://datashare.ed.ac.uk/bitstream/handle/10283/2791/logfiles.zip"
-)
-
-_DEFAULT_MODEL_CANDIDATES = (
-    "better_unet.pth",
-    os.path.join("models", "better_unet.pth"),
-    "unet_model.pth",
-    os.path.join("models", "unet_model.pth"),
 )
 
 _DEFAULT_LOG_CANDIDATES = (
@@ -87,138 +86,6 @@ _METHOD_COLORS = {
     "U-Net [Test Simülasyonu]": "#d69e2e",
 }
 _FALLBACK_COLORS = ["#805ad5", "#c53030", "#319795", "#4a5568"]
-
-
-# ---------------------------------------------------------------------------
-# 1. Güvenli Yapay Zeka (BetterUNet) Yükleyici (codes.py eğitimini tetiklemez)
-# ---------------------------------------------------------------------------
-if TORCH_AVAILABLE:
-
-    class BetterUNet(nn.Module):
-        """codes.py içindeki BetterUNet mimarisinin eğitimden ayrılmış birebir kopyası."""
-
-        def __init__(self):
-            super().__init__()
-            self.enc1 = nn.Sequential(
-                nn.Conv2d(1, 32, 3, padding=1),
-                nn.BatchNorm2d(32),
-                nn.ReLU(),
-                nn.Conv2d(32, 32, 3, padding=1),
-                nn.BatchNorm2d(32),
-                nn.ReLU(),
-            )
-            self.pool1 = nn.MaxPool2d(2)
-            self.enc2 = nn.Sequential(
-                nn.Conv2d(32, 64, 3, padding=1),
-                nn.BatchNorm2d(64),
-                nn.ReLU(),
-                nn.Conv2d(64, 64, 3, padding=1),
-                nn.BatchNorm2d(64),
-                nn.ReLU(),
-            )
-            self.pool2 = nn.MaxPool2d(2)
-            self.bottleneck = nn.Sequential(
-                nn.Conv2d(64, 128, 3, padding=1),
-                nn.BatchNorm2d(128),
-                nn.ReLU(),
-            )
-            self.up2 = nn.ConvTranspose2d(128, 64, kernel_size=2, stride=2)
-            self.dec2 = nn.Sequential(
-                nn.Conv2d(128, 64, 3, padding=1),
-                nn.BatchNorm2d(64),
-                nn.ReLU(),
-            )
-            self.up1 = nn.ConvTranspose2d(64, 32, kernel_size=2, stride=2)
-            self.dec1 = nn.Sequential(
-                nn.Conv2d(64, 32, 3, padding=1),
-                nn.BatchNorm2d(32),
-                nn.ReLU(),
-            )
-            self.out = nn.Sequential(nn.Conv2d(32, 1, 1), nn.Sigmoid())
-
-        def forward(self, x):
-            e1 = self.enc1(x)
-            e2 = self.enc2(self.pool1(e1))
-            b = self.bottleneck(self.pool2(e2))
-            d2 = self.dec2(torch.cat([self.up2(b), e2], dim=1))
-            d1 = self.dec1(torch.cat([self.up1(d2), e1], dim=1))
-            return self.out(d1)
-
-
-def load_ai_denoiser(model_path: str | None = None) -> tuple[Callable | None, str]:
-    """Eğitilmiş U-Net modelini tek sefer belleğe yükler ve temizleme fonksiyonu döndürür.
-
-    Returns:
-        (denoise_fn, bilgi_mesajı): Başarılıysa (fonksiyon, model_dosya_yolu),
-        değilse (None, anlaşılır_sebep).
-    """
-    if not TORCH_AVAILABLE:
-        return None, "PyTorch kurulu değil"
-
-    candidates = (model_path,) if model_path else _DEFAULT_MODEL_CANDIDATES
-    found_path = None
-    for cand in candidates:
-        if not cand:
-            continue
-        if os.path.isfile(cand):
-            found_path = cand
-            break
-        rel_to_root = os.path.join(_ROOT_DIR, cand)
-        if os.path.isfile(rel_to_root):
-            found_path = rel_to_root
-            break
-
-    if found_path is None:
-        return None, "Ağırlık dosyası (better_unet.pth) bulunamadı"
-
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    window = torch.hann_window(N_FFT)
-    model = BetterUNet().to(device)
-    try:
-        state_dict = torch.load(found_path, map_location=device, weights_only=True)
-    except TypeError:
-        state_dict = torch.load(found_path, map_location=device)
-    except Exception as exc:
-        return None, f"Model dosyası okunamadı: {exc}"
-
-    try:
-        model.load_state_dict(state_dict)
-    except Exception as exc:
-        return None, f"Model ağırlıkları BetterUNet ile uyuşmadı: {exc}"
-    model.eval()
-
-    def ai_denoise(audio, sr: int = SR) -> np.ndarray:
-        wav_np = to_mono_float32(audio)
-        orig_len = len(wav_np)
-        wav = torch.tensor(wav_np, dtype=torch.float32)
-        stft = torch.stft(wav, N_FFT, HOP_LENGTH, window=window, return_complex=True)
-        mag, phase = stft.abs(), stft.angle()
-        mag_log = torch.log1p(mag[:-1, :])
-        time_steps = mag_log.shape[1]
-        pad_t = (4 - time_steps % 4) % 4
-        if pad_t > 0:
-            mag_log = torch.nn.functional.pad(mag_log, (0, pad_t))
-        with torch.no_grad():
-            mask = (
-                model(mag_log.unsqueeze(0).unsqueeze(0).to(device))
-                .squeeze(0)
-                .squeeze(0)
-                .cpu()
-            )
-        if pad_t > 0:
-            mask = mask[:, :time_steps]
-        clean_mag = mag.clone()
-        clean_mag[:-1, :] = torch.expm1(torch.log1p(mag[:-1, :]) * mask)
-        restored = torch.istft(
-            torch.polar(clean_mag, phase),
-            N_FFT,
-            HOP_LENGTH,
-            window=window,
-            length=orig_len,
-        )
-        return restored.numpy().astype(np.float32, copy=False)
-
-    return ai_denoise, found_path
 
 
 # ---------------------------------------------------------------------------

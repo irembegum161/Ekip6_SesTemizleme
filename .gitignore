@@ -1,5 +1,7 @@
 venv/
 data/
-models/
+models/*
+!models/unet_model.pth
 __pycache__/
 classic_outputs/
+results/

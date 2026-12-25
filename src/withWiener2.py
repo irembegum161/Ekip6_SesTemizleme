@@ -61,6 +61,12 @@ def wiener_filter(audio, sr=SR, over_sub=1.0, floor=0.0):
     clean_audio = librosa.istft(clean_stft, hop_length=HOP_LENGTH, length=len(audio))
     return clean_audio
 
+def classic_denoise(audio, sr=SR, method="spectral_subtraction"):
+    """Gürültülü sesi klasik yöntemle ('spectral_subtraction' veya 'wiener') temizler."""
+    if method == "wiener":
+        return wiener_filter(audio, sr=sr)
+    return spectral_subtraction(audio, sr=sr)
+
 def process_test_set():
     """data/test/noisy içindeki tüm test seslerini üç ayrı ayar ile kaydeder."""
     noisy_files = sorted(glob.glob(os.path.join("data", "test", "noisy", "*.wav")))
