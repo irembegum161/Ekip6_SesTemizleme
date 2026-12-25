@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import glob
+import html
 import inspect
 import os
 import sys
@@ -50,6 +51,28 @@ _SYNTHETIC_PRESETS = {
     "Hazır Örnek 3: Açık Alan / Rüzgâr (Sentetik Test - 4.5 dB)": ("SPSQUARE", 4.5, 303),
 }
 
+APP_CSS = """
+.gradio-container {max-width: 1180px !important; margin: 0 auto !important;}
+#app-header {padding: 10px 2px 6px;}
+#app-header h1 {font-size: 1.6rem; font-weight: 650; margin: 0 0 4px; letter-spacing: -0.01em; color: var(--body-text-color);}
+#app-header p {margin: 0; color: var(--body-text-color-subdued); font-size: .95rem; line-height: 1.45;}
+.chip-row {display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px;}
+.chip {display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: .8rem; border: 1px solid var(--border-color-primary); background: var(--block-background-fill); color: var(--body-text-color);}
+.dot {width: 7px; height: 7px; border-radius: 50%; display: inline-block;}
+.dot.ok {background: #16a34a;}
+.dot.wait {background: #d97706;}
+.section-title {font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--body-text-color-subdued); margin: 2px 0 6px;}
+.metrics-table {width: 100%; border-collapse: collapse; font-size: .9rem;}
+.metrics-table th {text-align: left; font-weight: 600; font-size: .8rem; color: var(--body-text-color-subdued); border-bottom: 1px solid var(--border-color-primary); padding: 8px 10px;}
+.metrics-table th.num {text-align: right;}
+.metrics-table td {padding: 8px 10px; border-bottom: 1px solid var(--border-color-primary); font-variant-numeric: tabular-nums; color: var(--body-text-color);}
+.metrics-table .num {text-align: right;}
+.metrics-table .best {font-weight: 650; color: var(--color-accent);}
+.note {font-size: .82rem; color: var(--body-text-color-subdued); margin-top: 8px; line-height: 1.45;}
+.status-line {font-size: .85rem; color: var(--body-text-color-subdued); margin-top: 4px;}
+footer {display: none !important;}
+"""
+
 
 # ---------------------------------------------------------------------------
 # 1. Model Önbelleği ve Sistem Durumu
@@ -65,19 +88,35 @@ def get_cached_ai_denoiser(model_path: str | None = None):
     return result
 
 
-def build_status_markdown(model_path: str | None = None) -> str:
+def build_header_html(model_path: str | None = None) -> str:
     ai_fn, ai_info = get_cached_ai_denoiser(model_path)
-    unet_status = (
-        f"Hazır (`{os.path.basename(ai_info)}`)"
-        if ai_fn is not None
-        else f"Bekleniyor ({ai_info})"
-    )
-    pesq_status = "Hazır (`pesq` kurulu)" if PESQ_AVAILABLE else "Colab'da aktif olacak (yerelde kurulu değil)"
+    if ai_fn is not None:
+        unet_chip = (
+            f'<span class="chip"><span class="dot ok"></span>'
+            f'U-Net &middot; Hazır ({html.escape(os.path.basename(ai_info))})</span>'
+        )
+    else:
+        unet_chip = (
+            '<span class="chip"><span class="dot wait"></span>'
+            'U-Net &middot; Model bekleniyor</span>'
+        )
+    if PESQ_AVAILABLE:
+        pesq_chip = '<span class="chip"><span class="dot ok"></span>PESQ &middot; Aktif</span>'
+    else:
+        pesq_chip = '<span class="chip"><span class="dot wait"></span>PESQ &middot; Colab\'da aktif</span>'
+
     return (
-        f"**Sistem Durumu:** &nbsp; "
-        f"Klasik Yöntemler: **Hazır** (`Spectral Subtraction` + `Wiener`) &nbsp;|&nbsp; "
-        f"Yapay Zeka (U-Net): **{unet_status}** &nbsp;|&nbsp; "
-        f"PESQ (Bonus): **{pesq_status}**"
+        '<div id="app-header">'
+        '<h1>Konuşma Sesi Gürültü Temizleme</h1>'
+        '<p>Klasik sinyal işleme (Spectral Subtraction, Wiener) ile hafif 2D U-Net modelini '
+        'aynı kayıt üzerinde dinleyin, spektrogramlarını ve skorlarını karşılaştırın. '
+        '&nbsp;&middot;&nbsp; Ekip 6 &middot; VoiceBank-DEMAND</p>'
+        '<div class="chip-row">'
+        '<span class="chip"><span class="dot ok"></span>Klasik yöntemler &middot; Hazır</span>'
+        f'{unet_chip}'
+        f'{pesq_chip}'
+        '</div>'
+        '</div>'
     )
 
 
@@ -168,11 +207,13 @@ def create_spectrogram_image(
         nrows,
         ncols,
         figsize=figsize,
+        dpi=130,
         squeeze=False,
         sharex=True,
         sharey=True,
         constrained_layout=True,
     )
+    fig.patch.set_facecolor("white")
     flat_axes = axes.ravel()
     last_img = None
 
@@ -191,22 +232,19 @@ def create_spectrogram_image(
             ax=ax,
         )
         full_title = f"{title}\n{subtitle}" if subtitle else title
-        ax.set_title(full_title, fontsize=10.5, fontweight="bold", pad=8)
-        ax.set_xlabel("Süre (sn)" if idx >= (nrows - 1) * ncols else "", fontsize=9.5)
-        ax.set_ylabel("Frekans (Hz)" if idx % ncols == 0 else "", fontsize=9.5)
+        ax.set_title(full_title, fontsize=10, fontweight="bold", color="#1f2937", pad=7)
+        ax.set_xlabel("Süre (sn)" if idx >= (nrows - 1) * ncols else "", fontsize=8.8, color="#374151")
+        ax.set_ylabel("Frekans (Hz)" if idx % ncols == 0 else "", fontsize=8.8, color="#374151")
+        ax.tick_params(labelsize=8.5, colors="#4b5563")
 
     for extra_idx in range(n_panels, len(flat_axes)):
         flat_axes[extra_idx].set_visible(False)
 
     if last_img is not None:
-        cbar = fig.colorbar(last_img, ax=flat_axes[:n_panels].tolist(), format="%+2.0f dB", shrink=0.92, pad=0.02)
-        cbar.set_label("Ses Şiddeti (dB)", fontsize=9.5)
+        cbar = fig.colorbar(last_img, ax=flat_axes[:n_panels].tolist(), format="%+2.0f", shrink=0.92, pad=0.02)
+        cbar.set_label("dB", fontsize=9, color="#374151")
+        cbar.ax.tick_params(labelsize=8.5, colors="#4b5563")
 
-    fig.suptitle(
-        "Spektrogram (Ses Fotoğrafı) Karşılaştırması — Ortak Renk Ölçeği",
-        fontsize=13,
-        fontweight="bold",
-    )
     fig.canvas.draw()
     rgba = np.asarray(fig.canvas.buffer_rgba())
     rgb_img = rgba[:, :, :3].copy()
@@ -221,17 +259,12 @@ def _fmt_num(val: float | None, fmt: str) -> str:
     return format(val, fmt) if val is not None else "N/A"
 
 
-def format_metrics_markdown(score_rows: list[dict], has_clean_ref: bool) -> str:
-    """Ölçüm sonuçlarını sunuma uygun Markdown tablosuna çevirir."""
+def format_metrics_html(score_rows: list[dict], has_clean_ref: bool) -> str:
+    """Ölçüm sonuçlarını sade ve okunaklı HTML tablosuna çevirir."""
     if not has_clean_ref:
         return (
-            "### Sayısal Karşılaştırma\n"
-            "Bu kayıt için **Temiz Referans Ses** verilmediği için **SNR / STOI / PESQ** puanları "
-            "hesaplanmadı (gerçek hayatta elimizde orijinal temiz kayıt olmaz). "
-            "Yukarıdaki ses oynatıcılardan çıktıları dinleyebilir ve spektrogramda arka plan "
-            "gürültüsünün azaldığını görebilirsiniz.\n\n"
-            "*Sayısal puan görmek için üstteki **Hazır Örnek** listesinden bir ses seçebilir veya "
-            "**Temiz Referans Ses** kutusuna temiz kaydı yükleyebilirsiniz.*"
+            '<div class="note">Temiz Referans Ses verilmediği için SNR / STOI / PESQ hesaplanmadı. '
+            'Skor görmek için hazır bir örnek seçin veya temiz referans kaydı yükleyin.</div>'
         )
 
     best_snr = max((r["snr_db"] for r in score_rows if r["snr_db"] is not None), default=None)
@@ -242,36 +275,46 @@ def format_metrics_markdown(score_rows: list[dict], has_clean_ref: bool) -> str:
     best_stoi = max((r["stoi"] for r in score_rows if r["stoi"] is not None), default=None)
     best_pesq = max((r["pesq"] for r in score_rows if r["pesq"] is not None), default=None)
 
-    def bold_if_best(val: float | None, best: float | None, fmt: str) -> str:
+    def _cell(val: float | None, best: float | None, fmt: str) -> str:
         text = _fmt_num(val, fmt)
-        if val is not None and best is not None and abs(val - best) < 1e-6 and text != "N/A":
-            return f"**{text}**"
-        return text
+        is_best = val is not None and best is not None and abs(val - best) < 1e-6 and text != "N/A"
+        cls = "num best" if is_best else "num"
+        return f'<td class="{cls}">{text}</td>'
 
-    lines = [
-        "### Sayısal Karşılaştırma (Bu Kayıt İçin)",
-        "| Yöntem | SNR (dB) ↑ | İyileşme ΔSNR (dB) ↑ | STOI (0–1) ↑ | PESQ (Bonus) ↑ |",
-        "| :--- | :---: | :---: | :---: | :---: |",
-    ]
+    rows_html = []
     for r in score_rows:
-        lines.append(
-            f"| {r['method']} "
-            f"| {bold_if_best(r['snr_db'], best_snr, '.2f')} "
-            f"| {bold_if_best(r['snr_improvement_db'], best_delta, '+.2f')} "
-            f"| {bold_if_best(r['stoi'], best_stoi, '.4f')} "
-            f"| {bold_if_best(r['pesq'], best_pesq, '.2f')} |"
+        method = html.escape(str(r["method"]))
+        rows_html.append(
+            f"<tr>"
+            f"<td>{method}</td>"
+            f"{_cell(r['snr_db'], best_snr, '.2f')}"
+            f"{_cell(r['snr_improvement_db'], best_delta, '+.2f')}"
+            f"{_cell(r['stoi'], best_stoi, '.4f')}"
+            f"{_cell(r['pesq'], best_pesq, '.2f')}"
+            f"</tr>"
         )
-    lines.append("")
-    lines.append(
-        "*Kalın yazılan değerler bu kayıttaki en yüksek skordur. "
-        "SNR: gürültü azalma miktarı, STOI: kelime anlaşılırlığı, PESQ: insan kulağı kalite tahmini.*"
+
+    note = (
+        '<div class="note">SNR: gürültü azalma &middot; '
+        'STOI: anlaşılırlık (0–1) &middot; '
+        'PESQ: algısal kalite</div>'
     )
     if not PESQ_AVAILABLE:
-        lines.append(
-            "\n*Not: Bu bilgisayarda `pesq` paketi kurulu olmadığı için PESQ sütunu `N/A` gösterildi; "
-            "Google Colab'da otomatik olarak hesaplanır.*"
-        )
-    return "\n".join(lines)
+        note += '<div class="note">PESQ bu ortamda kurulu değil; Colab\'da hesaplanır.</div>'
+
+    return (
+        '<table class="metrics-table">'
+        '<thead><tr>'
+        '<th>Yöntem</th>'
+        '<th class="num">SNR (dB)</th>'
+        '<th class="num">&Delta;SNR (dB)</th>'
+        '<th class="num">STOI</th>'
+        '<th class="num">PESQ</th>'
+        '</tr></thead>'
+        f'<tbody>{"".join(rows_html)}</tbody>'
+        '</table>'
+        f'{note}'
+    )
 
 
 def process_audio(
@@ -288,7 +331,7 @@ def process_audio(
             None,
             None,
             None,
-            "### Önce bir ses dosyası yükleyin veya yukarıdan hazır bir örnek seçin.",
+            '<div class="note">Önce bir ses dosyası yükleyin veya hazır bir örnek seçin.</div>',
             "Durum: Gürültülü ses bekleniyor.",
         )
 
@@ -346,7 +389,7 @@ def process_audio(
         panels.append((label, wav, subtitle))
 
     spec_img = create_spectrogram_image(panels, sr=SR)
-    metrics_md = format_metrics_markdown(score_rows, has_clean_ref=(clean_wav is not None))
+    metrics_html = format_metrics_html(score_rows, has_clean_ref=(clean_wav is not None))
 
     return (
         _to_int16_audio(noisy_wav, SR),
@@ -354,7 +397,7 @@ def process_audio(
         _to_int16_audio(wiener_wav, SR),
         _to_int16_audio(ai_wav, SR) if ai_wav is not None else None,
         spec_img,
-        metrics_md,
+        metrics_html,
         status_note,
     )
 
@@ -371,29 +414,48 @@ def load_batch_reports():
     loss_png = os.path.join(results_dir, "training_loss.png")
 
     if os.path.isfile(csv_path):
-        lines = [
-            "### Kayıtlı Toplu Değerlendirme Özeti (`results/summary_table.csv`)",
-            "| Yöntem | Dosya Sayısı | Ort. SNR (dB) | Ort. ΔSNR (dB) | Ort. STOI | Ort. PESQ |",
-            "| :--- | :---: | :---: | :---: | :---: | :---: |",
-        ]
+        rows_html = []
         with open(csv_path, "r", encoding="utf-8-sig") as f:
             for row in csv.DictReader(f):
-                lines.append(
-                    f"| {row.get('method', '')} | {row.get('count', '')} | "
-                    f"{row.get('snr_db', 'N/A')} | {row.get('snr_improvement_db', 'N/A')} | "
-                    f"{row.get('stoi', 'N/A')} | {row.get('pesq', '') or 'N/A'} |"
+                method = html.escape(str(row.get("method", "")))
+                count = html.escape(str(row.get("count", "")))
+                snr = html.escape(str(row.get("snr_db", "N/A")))
+                dsnr = html.escape(str(row.get("snr_improvement_db", "N/A")))
+                stoi_v = html.escape(str(row.get("stoi", "N/A")))
+                pesq_v = html.escape(str(row.get("pesq", "") or "N/A"))
+                rows_html.append(
+                    f"<tr>"
+                    f"<td>{method}</td>"
+                    f'<td class="num">{count}</td>'
+                    f'<td class="num">{snr}</td>'
+                    f'<td class="num">{dsnr}</td>'
+                    f'<td class="num">{stoi_v}</td>'
+                    f'<td class="num">{pesq_v}</td>'
+                    f"</tr>"
                 )
-        table_md = "\n".join(lines)
+        table_html = (
+            '<table class="metrics-table">'
+            '<thead><tr>'
+            '<th>Yöntem</th>'
+            '<th class="num">Dosya</th>'
+            '<th class="num">SNR (dB)</th>'
+            '<th class="num">&Delta;SNR (dB)</th>'
+            '<th class="num">STOI</th>'
+            '<th class="num">PESQ</th>'
+            '</tr></thead>'
+            f'<tbody>{"".join(rows_html)}</tbody>'
+            '</table>'
+            '<div class="note">Kaynak: <code>results/summary_table.csv</code></div>'
+        )
     else:
-        table_md = (
-            "### Henüz kayıtlı toplu rapor yok\n"
-            "Gerçek test seti üzerinde tablo ve grafik üretmek için terminalde veya Colab'da "
-            "`python src/evaluate.py` komutunu çalıştırdıktan sonra aşağıdaki **Raporları Yenile** "
-            "butonuna basın."
+        table_html = (
+            '<div class="note">Henüz kayıtlı rapor yok. Colab Hücre 3\'ü veya '
+            '<code>python src/evaluate.py</code> komutunu çalıştırıp '
+            '"Raporları yenile"ye basın.</div>'
         )
 
     return (
-        table_md,
+        table_html,
         overall_png if os.path.isfile(overall_png) else None,
         noise_png if os.path.isfile(noise_png) else None,
         loss_png if os.path.isfile(loss_png) else None,
@@ -407,73 +469,124 @@ def build_demo(model_path: str | None = None) -> tuple[gr.Blocks, dict]:
     preset_choices, preset_registry = get_demo_presets()
     default_preset = preset_choices[0] if preset_choices else None
 
-    theme = gr.themes.Soft(primary_hue="blue", secondary_hue="slate")
-    blocks_kwargs: dict = {"title": "Ekip 6 — Ses Temizleme Demosu"}
-    launch_theme_kwargs: dict = {}
-    if "theme" in inspect.signature(gr.Blocks.__init__).parameters:
+    theme = gr.themes.Soft(
+        primary_hue=gr.themes.colors.indigo,
+        secondary_hue=gr.themes.colors.slate,
+        neutral_hue=gr.themes.colors.slate,
+        font=[gr.themes.GoogleFont("Inter"), "ui-sans-serif", "system-ui", "sans-serif"],
+        radius_size=gr.themes.sizes.radius_md,
+    ).set(
+        body_background_fill="#f7f8fa",
+        block_border_width="1px",
+        block_shadow="0 1px 2px rgba(16,24,40,0.04)",
+        button_primary_background_fill="*primary_600",
+        button_primary_background_fill_hover="*primary_700",
+    )
+
+    blocks_params = inspect.signature(gr.Blocks.__init__).parameters
+    launch_params = inspect.signature(gr.Blocks.launch).parameters
+    blocks_kwargs: dict = {"title": "Ses Temizleme Demosu"}
+    launch_kwargs: dict = {}
+    if "theme" in blocks_params:
         blocks_kwargs["theme"] = theme
-    elif "theme" in inspect.signature(gr.Blocks.launch).parameters:
-        launch_theme_kwargs["theme"] = theme
+    elif "theme" in launch_params:
+        launch_kwargs["theme"] = theme
+    if "css" in blocks_params:
+        blocks_kwargs["css"] = APP_CSS
+    elif "css" in launch_params:
+        launch_kwargs["css"] = APP_CSS
+
+    waveform_opts = gr.WaveformOptions(
+        waveform_color="#c7cdd8",
+        waveform_progress_color="#4f46e5",
+    )
 
     with gr.Blocks(**blocks_kwargs) as demo:
-        gr.Markdown(
-            "# Ekip 6 — Konuşma Sesini Gürültüden Temizleme Demosu\n"
-            "Trafik, kafe uğultusu, rüzgâr veya makine gürültüsü içeren bir kayıttan "
-            "**klasik yöntemleri** (`Spectral Subtraction` & `Wiener`) ve "
-            "**yapay zeka modelini** (`U-Net`) yan yana dinleyin, ses fotoğraflarını "
-            "(spektrogram) ve sayısal puanlarını karşılaştırın."
-        )
-        gr.Markdown(build_status_markdown(model_path))
+        gr.HTML(build_header_html(model_path))
 
         with gr.Tabs():
-            with gr.Tab("Canlı Ses Temizleme Demosu"):
-                with gr.Row():
-                    preset_dd = gr.Dropdown(
-                        choices=preset_choices,
-                        value=default_preset,
-                        label="Hazır Örnek Seç (Tek Tıkla Test)",
-                        scale=3,
-                    )
-                    load_preset_btn = gr.Button(
-                        "Örneği Yükle ve Temizle",
-                        variant="secondary",
-                        scale=1,
+            with gr.Tab("Canlı Demo"):
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=4, variant="panel"):
+                        gr.HTML('<div class="section-title">Girdi</div>')
+                        preset_dd = gr.Dropdown(
+                            choices=preset_choices,
+                            value=default_preset,
+                            label="Hazır örnek",
+                        )
+                        load_preset_btn = gr.Button(
+                            "Örneği yükle",
+                            variant="secondary",
+                            size="sm",
+                        )
+                        noisy_in = gr.Audio(
+                            sources=["upload", "microphone"],
+                            type="filepath",
+                            label="Gürültülü kayıt",
+                            waveform_options=waveform_opts,
+                        )
+                        with gr.Accordion("Temiz referans (opsiyonel, skor için)", open=False):
+                            clean_in = gr.Audio(
+                                sources=["upload"],
+                                type="filepath",
+                                label="Temiz referans",
+                                waveform_options=waveform_opts,
+                            )
+                        with gr.Accordion("Gelişmiş", open=False):
+                            mock_chk = gr.Checkbox(
+                                value=True,
+                                label="U-Net modeli yoksa simülasyon çıktısı göster",
+                            )
+                        run_btn = gr.Button(
+                            "Temizle ve karşılaştır",
+                            variant="primary",
+                            size="lg",
+                        )
+
+                    with gr.Column(scale=6, variant="panel"):
+                        gr.HTML('<div class="section-title">Çıktılar</div>')
+                        with gr.Row():
+                            out_noisy = gr.Audio(
+                                type="numpy",
+                                interactive=False,
+                                label="Gürültülü (orijinal)",
+                                waveform_options=waveform_opts,
+                            )
+                            out_ss = gr.Audio(
+                                type="numpy",
+                                interactive=False,
+                                label="Spectral Subtraction",
+                                waveform_options=waveform_opts,
+                            )
+                        with gr.Row():
+                            out_wiener = gr.Audio(
+                                type="numpy",
+                                interactive=False,
+                                label="Wiener filtresi",
+                                waveform_options=waveform_opts,
+                            )
+                            out_ai = gr.Audio(
+                                type="numpy",
+                                interactive=False,
+                                label="U-Net (yapay zeka)",
+                                waveform_options=waveform_opts,
+                            )
+                        status_box = gr.Markdown(
+                            "Hazır. Bir örnek seçin veya kayıt yükleyin.",
+                            elem_classes=["status-line"],
+                        )
+
+                with gr.Column(variant="panel"):
+                    gr.HTML('<div class="section-title">Spektrogram karşılaştırması</div>')
+                    spec_out = gr.Image(
+                        type="numpy",
+                        interactive=False,
+                        show_label=False,
                     )
 
-                with gr.Row():
-                    noisy_in = gr.Audio(
-                        sources=["upload", "microphone"],
-                        type="filepath",
-                        label="Gürültülü Ses (Dosya Yükle veya Mikrofonla Kaydet)",
-                    )
-                    clean_in = gr.Audio(
-                        sources=["upload"],
-                        type="filepath",
-                        label="Temiz Referans Ses (Opsiyonel — Puan Hesabı İçin)",
-                    )
-
-                with gr.Row():
-                    mock_chk = gr.Checkbox(
-                        value=True,
-                        label="Gerçek U-Net ağırlığı (models/unet_model.pth) yoksa arayüz testi için simülasyon çıktısı göster",
-                    )
-                    run_btn = gr.Button("Sesi Temizle ve Karşılaştır", variant="primary")
-
-                status_box = gr.Markdown("Durum: Hazır. Yukarıdan hazır örnek seçebilir veya kendi sesinizi yükleyebilirsiniz.")
-
-                gr.Markdown("### Ses Çıktıları (Yan Yana Dinle)")
-                with gr.Row():
-                    out_noisy = gr.Audio(type="numpy", interactive=False, label="1. Orijinal Gürültülü")
-                    out_ss = gr.Audio(type="numpy", interactive=False, label="2. Spectral Subtraction")
-                    out_wiener = gr.Audio(type="numpy", interactive=False, label="3. Wiener Filtresi")
-                    out_ai = gr.Audio(type="numpy", interactive=False, label="4. Yapay Zeka (U-Net)")
-
-                spec_out = gr.Image(
-                    type="numpy",
-                    interactive=False,
-                    label="Spektrogram (Ses Fotoğrafı) Karşılaştırması",
-                )
-                metrics_out = gr.Markdown("")
+                with gr.Column(variant="panel"):
+                    gr.HTML('<div class="section-title">Skorlar</div>')
+                    metrics_out = gr.HTML('<div class="note">Sonuçlar burada görünecek.</div>')
 
                 def _run_wrapper(noisy_file, clean_file, mock_flag):
                     return process_audio(
@@ -504,36 +617,38 @@ def build_demo(model_path: str | None = None) -> tuple[gr.Blocks, dict]:
                     outputs=[noisy_in, clean_in, out_noisy, out_ss, out_wiener, out_ai, spec_out, metrics_out, status_box],
                 )
 
-            with gr.Tab("Toplu Test Seti Raporu ve Grafikler"):
-                init_md, init_overall, init_noise, init_loss = load_batch_reports()
-                refresh_btn = gr.Button("Raporları Yenile / Kontrol Et", variant="secondary")
-                batch_md = gr.Markdown(init_md)
+            with gr.Tab("Toplu Değerlendirme"):
+                init_html, init_overall, init_noise, init_loss = load_batch_reports()
+                with gr.Column(variant="panel"):
+                    gr.HTML('<div class="section-title">Özet tablo</div>')
+                    refresh_btn = gr.Button("Raporları yenile", variant="secondary", size="sm")
+                    batch_html = gr.HTML(init_html)
                 with gr.Row():
                     overall_img = gr.Image(
                         value=init_overall,
                         type="filepath",
                         interactive=False,
-                        label="Genel Performans Karşılaştırması",
+                        label="Genel karşılaştırma",
                     )
                     noise_img = gr.Image(
                         value=init_noise,
                         type="filepath",
                         interactive=False,
-                        label="Gürültü Türü Kırılımı",
+                        label="Gürültü türüne göre",
                     )
                 loss_img = gr.Image(
                     value=init_loss,
                     type="filepath",
                     interactive=False,
-                    label="2D U-Net Eğitim ve Doğrulama Hata (Loss) Grafiği",
+                    label="U-Net eğitim / doğrulama kaybı",
                 )
                 refresh_btn.click(
                     fn=load_batch_reports,
                     inputs=[],
-                    outputs=[batch_md, overall_img, noise_img, loss_img],
+                    outputs=[batch_html, overall_img, noise_img, loss_img],
                 )
 
-    return demo, launch_theme_kwargs
+    return demo, launch_kwargs
 
 
 # ---------------------------------------------------------------------------
@@ -578,7 +693,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Ekip 6 Ses Temizleme Gradio Demo Arayüzü")
     parser.add_argument("--port", type=int, default=7860, help="Yerel port numarası (varsayılan: 7860)")
     parser.add_argument("--share", action="store_true", help="Dışarıdan erişilen canlı link oluştur (gradio.live)")
-    parser.add_argument("--model-path", default=None, help="Özel better_unet.pth dosya yolu")
+    parser.add_argument("--model-path", default=None, help="Özel model (.pth) dosya yolu")
     parser.add_argument("--self-test", action="store_true", help="Sunucu açmadan işleme hattını test et")
     parser.add_argument("--save-preview", default=None, help="Öz-test spektrogram görselini dosyaya kaydet")
     args = parser.parse_args()
@@ -587,11 +702,11 @@ def main() -> None:
         run_self_test(save_preview=args.save_preview)
         return
 
-    demo, launch_theme_kwargs = build_demo(model_path=args.model_path)
+    demo, launch_kwargs = build_demo(model_path=args.model_path)
     demo.launch(
         server_port=args.port,
         share=args.share or _in_colab(),
-        **launch_theme_kwargs,
+        **launch_kwargs,
     )
 
 
