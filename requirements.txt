@@ -1,0 +1,11 @@
+numpy
+scipy
+librosa
+soundfile
+datasets
+matplotlib
+pystoi
+pesq
+gradio
+torch
+torchaudio
